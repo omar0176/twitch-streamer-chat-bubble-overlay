@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Twitch Chat Bubble Overlay</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Nunito', sans-serif;
+    background: transparent;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* ── SETUP SCREEN ────────────────────────────────────────────── */
+  #setup {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0e0e10;
+    z-index: 9999;
+  }
+
+  #setup.hidden { display: none; }
+
+  .setup-card {
+    background: #18181b;
+    border: 1px solid #3a3a3d;
+    border-radius: 18px;
+    padding: 40px 48px;
+    width: 420px;
+    max-width: 90vw;
+  }
+
+  .setup-logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 28px;
+  }
+
+  .setup-logo svg { width: 28px; height: 28px; }
+
+  .setup-logo span {
+    font-size: 18px;
+    font-weight: 700;
+    color: #efeff1;
+    letter-spacing: -0.3px;
+  }
+
+  .setup-title {
+    font-size: 22px;
+    font-weight: 700;
+    color: #efeff1;
+    margin-bottom: 6px;
+  }
+
+  .setup-sub {
+    font-size: 13px;
+    color: #adadb8;
+    margin-bottom: 32px;
+    line-height: 1.5;
+  }
+
+  .field { margin-bottom: 18px; }
+
+  .field label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: #adadb8;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-bottom: 7px;
+  }
+
+  .field input {
+    width: 100%;
+    background: #0e0e10;
+    border: 1px solid #3a3a3d;
+    border-radius: 10px;
+    color: #efeff1;
+    font-family: 'Nunito', sans-serif;
+    font-size: 14px;
+    padding: 11px 14px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  .field input:focus { border-color: #9147ff; }
+  .field input::placeholder { color: #53535f; }
+
+  .field-hint {
+    font-size: 11px;
+    color: #53535f;
+    margin-top: 5px;
+  }
+
+  .btn-launch {
+    width: 100%;
+    margin-top: 8px;
+    padding: 13px;
+    background: #9147ff;
+    color: #fff;
+    font-family: 'Nunito', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+  }
+
+  .btn-launch:hover { background: #772ce8; } 
+  .btn-launch:active { transform: scale(0.98); }
+
+  #status-msg {
+    font-size: 12px;
+    color: #adadb8;
+    text-align: center;
+    margin-top: 14px;
+    min-height: 16px;
+  }
+
+  #status-msg.error { color: #eb0400; }
+  #status-msg.ok { color: #00b300; }
+
+  /* ── BUBBLE CONTAINER ────────────────────────────────────────── */
+  #overlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 28px 32px;
+    gap: 10px;
+  }
+
+  /* ── INDIVIDUAL BUBBLE ───────────────────────────────────────── */
+  .bubble {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 480px;
+    min-width: 80px;
+    padding: 12px 18px 13px;
+    border-radius: var(--bubble-radius, '22px 22px 22px 6px');
+
+    /* frosted glass */
+    background: rgba(20, 18, 30, 0.52);
+    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    border: 1px solid rgba(145, 71, 255, 0.28);
+    box-shadow:
+      0 4px 24px rgba(0,0,0,0.35),
+      inset 0 1px 0 rgba(255,255,255,0.07);
+
+    /* enter animation */
+    opacity: 0;
+    transform: translateY(12px) scale(0.95);
+    animation: bubbleIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    will-change: transform, opacity;
+  }
+
+  .bubble.fading {
+    animation: bubbleOut 0.5s ease-in forwards;
+  }
+
+  @keyframes bubbleIn {
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes bubbleOut {
+    to { opacity: 0; transform: translateY(-8px) scale(0.96); }
+  }
+
+  .bubble-name {
+    font-size: 11px;
+    font-weight: 700;
+    color: #bf94ff;
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+    line-height: 1;
+  }
+
+  .bubble-text {
+    font-size: 17px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.92);
+    line-height: 1.45;
+    word-break: break-word;
+  }
+
+  /* OBS hint bar (hidden in actual stream, shown on preview) */
+  #hint {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: rgba(0,0,0,0.7);
+    color: #adadb8;
+    font-size: 11px;
+    font-family: monospace;
+    padding: 6px 12px;
+    pointer-events: none;
+    display: none;
+  }
+
+  #hint.visible { display: block; }
+</style>
+</head>
+<body>
+
+<!-- ══════════════ SETUP SCREEN ═════════════════════ -->
+<div id="setup">
+  <div class="setup-card">
+    <div class="setup-logo">
+      <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect width="28" height="28" rx="8" fill="#9147ff"/>
+      </svg>
+      <span>Chat Bubble Overlay</span>
+    </div>
+
+    <div class="setup-title">Configure your overlay</div>
+    <div class="setup-sub">
+      Set up then add this file as a <strong style="color:#efeff1">Browser Source</strong> in OBS.<br>
+      Enable <strong style="color:#efeff1">transparent background</strong> in OBS.
+    </div>
+
+    <div class="field">
+      <label>Channel name</label>
+      <input id="inp-channel" type="text" placeholder="e.g.  Caseoh_" autocomplete="off" spellcheck="false">
+      <div class="field-hint">The Twitch channel to connect to (the streamer's username)</div>
+    </div>
+
+    <div class="field">
+      <label>Trigger username</label>
+      <input id="inp-user" type="text" placeholder="e.g.  Caseoh_" autocomplete="off" spellcheck="false">
+      <div class="field-hint">Only messages from this user will show bubbles. Usually the same as the channel name.</div>
+    </div>
+
+    <div class="field">
+      <label>Bubble position</label>
+      <select id="inp-pos" style="width:100%;background:#0e0e10;border:1px solid #3a3a3d;border-radius:10px;color:#efeff1;font-family:'Nunito',sans-serif;font-size:14px;padding:11px 14px;outline:none;appearance:none;cursor:pointer;">
+        <option value="bottom-left">Bottom left</option>
+        <option value="bottom-right">Bottom right</option>
+        <option value="top-left">Top left</option>
+        <option value="top-right">Top right</option>
+      </select>
+    </div>
+
+    <button class="btn-launch" onclick="launchOverlay()">Connect &amp; launch overlay →</button>
+    <div id="status-msg"></div>
+  </div>
+</div>
+
+<!-- ══════════════ BUBBLE OVERLAY ══════════════ -->
+<div id="overlay"></div>
+<div id="hint"></div>
+
+<script>
+  /* ── Config ─────────────────────────────────────────────────────── */
+  let CONFIG = {
+    channel: '',
+    targetUser: '',
+    position: 'bottom-left',
+    bubbleDuration: 8000,   // ms before fade starts
+    maxBubbles: 5,
+  };
+
+  /* ── Load saved config ──────────────────────────────────────────── */
+  (function loadSaved() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('tco_config') || '{}');
+      if (saved.channel) document.getElementById('inp-channel').value = saved.channel;
+      if (saved.targetUser) document.getElementById('inp-user').value = saved.targetUser;
+      if (saved.position) document.getElementById('inp-pos').value = saved.position;
+    } catch(e) {}
+  })();
+
+  /* ── Launch ─────────────────────────────────────────────────────── */
+  function launchOverlay() {
+    const channel   = document.getElementById('inp-channel').value.trim().toLowerCase();
+    const targetUser = document.getElementById('inp-user').value.trim().toLowerCase();
+    const position  = document.getElementById('inp-pos').value;
+    const statusEl  = document.getElementById('status-msg');
+
+    if (!channel || !targetUser) {
+      statusEl.textContent = '⚠ Please fill in both fields.';
+      statusEl.className = 'error';
+      return;
+    }
+
+    CONFIG = { ...CONFIG, channel, targetUser, position };
+    try { localStorage.setItem('tco_config', JSON.stringify({ channel, targetUser, position })); } catch(e) {}
+
+    applyPosition(position);
+    statusEl.textContent = 'Connecting…';
+    statusEl.className = '';
+
+    connectTwitch(channel, targetUser, (msg) => {
+      statusEl.textContent = '';
+      document.getElementById('setup').classList.add('hidden');
+      spawnBubble(msg, targetUser);
+    }, (err) => {
+      statusEl.textContent = '✗ ' + err;
+      statusEl.className = 'error';
+    }, () => {
+      statusEl.textContent = '✓ Connected! Waiting for messages…';
+      statusEl.className = 'ok';
+    });
+  }
+
+  /* ── Position helper ──────────────────────────────────── */
+  function applyPosition(pos) {
+    const overlay = document.getElementById('overlay');
+    overlay.style.flexDirection = pos.startsWith('top') ? 'column' : 'column-reverse';
+    overlay.style.alignItems    = pos.endsWith('right') ? 'flex-end' : 'flex-start';
+    overlay.style.justifyContent = 'flex-start';
+    if (pos.endsWith('right')) {
+      document.documentElement.style.setProperty('--bubble-radius', '22px 22px 6px 22px');
+    } else {
+      document.documentElement.style.setProperty('--bubble-radius', '22px 22px 22px 6px');
+    }
+  }
+
+  /* ── Twitch IRC over WebSocket ──────────────────────────────────── */
+  function connectTwitch(channel, targetUser, onMsg, onErr, onReady) {
+    const ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+    let connected = false;
+
+    ws.onopen = () => {
+      ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
+      ws.send('PASS SCHMOOPIIE');
+      ws.send('NICK justinfan' + Math.floor(Math.random() * 99999 + 10000));
+      ws.send('JOIN #' + channel);
+    };
+
+    ws.onmessage = (e) => {
+      const raw = e.data;
+
+      /* keep-alive */
+      if (raw.includes('PING')) { ws.send('PONG :tmi.twitch.tv'); return; }
+
+      /* joined channel confirmation */
+      if (!connected && raw.includes('366') && raw.includes(channel)) {
+        connected = true;
+        onReady();
+      }
+
+      /* parse PRIVMSG */
+      const match = raw.match(/:([^!]+)![^ ]+ PRIVMSG #[^ ]+ :(.+)/);
+      if (!match) return;
+
+      const username = match[1].toLowerCase();
+      const message  = match[2].trimEnd();
+
+      if (username === targetUser) {
+        onMsg(message);
+      }
+    };
+
+    ws.onerror = () => onErr('Could not connect to Twitch IRC.');
+    ws.onclose = () => {
+      if (connected) {
+        /* auto-reconnect after 3s */
+        setTimeout(() => connectTwitch(channel, targetUser, onMsg, () => {}, onReady), 3000);
+      } else {
+        onErr('Connection closed. Check the channel name and try again.');
+      }
+    };
+  }
+
+  /* ── Spawn a bubble ─────────────────────────────────────────────── */
+  function spawnBubble(text, username) {
+    const overlay = document.getElementById('overlay');
+
+    /* enforce max bubble count */
+    while (overlay.children.length >= CONFIG.maxBubbles) {
+      const oldest = overlay.children[overlay.children.length - 1];
+      oldest.remove();
+    }
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'bubble-name';
+    nameEl.textContent = username;
+
+    const textEl = document.createElement('div');
+    textEl.className = 'bubble-text';
+    textEl.textContent = text;
+
+    bubble.appendChild(nameEl);
+    bubble.appendChild(textEl);
+
+    /* insert at the "tail" end so new ones appear at bottom (or top) */
+    overlay.insertBefore(bubble, overlay.firstChild);
+
+    /* schedule fade-out */
+    const fadeTimer = setTimeout(() => {
+      bubble.classList.add('fading');
+      bubble.addEventListener('animationend', () => bubble.remove(), { once: true });
+    }, CONFIG.bubbleDuration);
+
+    /* tapping a bubble early removes it (for touch OBS preview) */
+    bubble.addEventListener('click', () => {
+      clearTimeout(fadeTimer);
+      bubble.classList.add('fading');
+      bubble.addEventListener('animationend', () => bubble.remove(), { once: true });
+    });
+  }
+
+  /* ── OBS hint for preview testing ──────────────────────────────── */
+  function showTestBubble() {
+    document.getElementById('setup').classList.add('hidden');
+    applyPosition(document.getElementById('inp-pos').value || 'bottom-left');
+    spawnBubble('Hello chat! Just testing the bubble overlay 👋', 'streamer');
+    setTimeout(() => {
+      document.getElementById('setup').classList.remove('hidden');
+    }, CONFIG.bubbleDuration + 600);
+  }
+
+  /* ── URL param auto-launch (for saved OBS source URL) ──────────── */
+  (function autoLaunch() {
+    const p = new URLSearchParams(location.search);
+    const ch = p.get('channel');
+    const u  = p.get('user');
+    const pos = p.get('pos') || 'bottom-left';
+    if (ch && u) {
+      document.getElementById('inp-channel').value = ch;
+      document.getElementById('inp-user').value = u;
+      document.getElementById('inp-pos').value = pos;
+      applyPosition(pos);
+      connectTwitch(ch.toLowerCase(), u.toLowerCase(),
+        (msg) => {
+          document.getElementById('setup').classList.add('hidden');
+          spawnBubble(msg, u.toLowerCase());
+        },
+        (err) => console.error('[overlay]', err),
+        () => {
+          document.getElementById('setup').classList.add('hidden');
+          console.log('[overlay] Connected to #' + ch);
+        }
+      );
+    }
+  })();
+</script>
+</body>
+</html>
